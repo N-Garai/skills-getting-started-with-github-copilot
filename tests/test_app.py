@@ -1,83 +1,141 @@
-import unittest
-from unittest.mock import patch
-
+import pytest
 from fastapi.testclient import TestClient
 
-from src.app import app, activities
+from src.app import activities, app
 
 
-class SignupTests(unittest.TestCase):
-    def setUp(self):
-        self.client = TestClient(app)
-        self.test_activity = {
-            "description": "Activity for signup tests",
-            "schedule": "Mondays",
-            "max_participants": 10,
-            "participants": ["student@mergington.edu"],
-        }
-        self.activities_patch = patch.dict(
-            activities, {"Test Activity": self.test_activity}
-        )
-        self.activities_patch.start()
-        self.addCleanup(self.activities_patch.stop)
-
-    def test_rejects_duplicate_signup_without_changing_participants(self):
-        response = self.client.post(
-            "/activities/Test%20Activity/signup",
-            params={"email": "STUDENT@mergington.edu"},
-        )
-
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(
-            self.test_activity["participants"], ["student@mergington.edu"]
-        )
-
-    def test_allows_a_student_to_sign_up_once(self):
-        response = self.client.post(
-            "/activities/Test%20Activity/signup",
-            params={"email": "new.student@mergington.edu"},
-        )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(
-            self.test_activity["participants"],
-            ["student@mergington.edu", "new.student@mergington.edu"],
-        )
-
-    def test_includes_the_six_new_sample_activities(self):
-        response = self.client.get("/activities")
-
-        self.assertEqual(response.status_code, 200)
-        for name in (
-            "Soccer Team",
-            "Volleyball Club",
-            "Art Club",
-            "Drama Club",
-            "Math Club",
-            "Debate Club",
-        ):
-            self.assertIn(name, response.json())
-
-    def test_unregisters_a_participant_case_insensitively(self):
-        response = self.client.delete(
-            "/activities/Test%20Activity/signup",
-            params={"email": "STUDENT@mergington.edu"},
-        )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(self.test_activity["participants"], [])
-
-    def test_rejects_unregistering_a_nonparticipant(self):
-        response = self.client.delete(
-            "/activities/Test%20Activity/signup",
-            params={"email": "other.student@mergington.edu"},
-        )
-
-        self.assertEqual(response.status_code, 404)
-        self.assertEqual(
-            self.test_activity["participants"], ["student@mergington.edu"]
-        )
+@pytest.fixture
+def client():
+    return TestClient(app)
 
 
-if __name__ == "__main__":
-    unittest.main()
+@pytest.fixture
+def test_activity(monkeypatch):
+    activity = {
+        "description": "Activity for signup tests",
+        "schedule": "Mondays",
+        "max_participants": 10,
+        "participants": ["student@mergington.edu"],
+    }
+    monkeypatch.setitem(activities, "Test Activity", activity)
+    return activity
+
+
+def test_get_activities_includes_sample_activities(client, test_activity):
+    # Arrange
+    expected_names = {
+        "Soccer Team",
+        "Volleyball Club",
+        "Art Club",
+        "Drama Club",
+        "Math Club",
+        "Debate Club",
+        "Test Activity",
+    }
+
+    # Act
+    response = client.get("/activities")
+
+    # Assert
+    assert response.status_code == 200
+    assert expected_names.issubset(response.json())
+    assert response.json()["Test Activity"]["participants"] == [
+        "student@mergington.edu"
+    ]
+
+
+def test_allows_a_student_to_sign_up_once(client, test_activity):
+    # Arrange
+    email = "new.student@mergington.edu"
+
+    # Act
+    response = client.post(
+        "/activities/Test%20Activity/signup",
+        params={"email": email},
+    )
+
+    # Assert
+    assert response.status_code == 200
+    assert test_activity["participants"] == [
+        "student@mergington.edu",
+        email,
+    ]
+
+
+def test_rejects_duplicate_signup_case_insensitively(client, test_activity):
+    # Arrange
+    duplicate_email = "STUDENT@mergington.edu"
+
+    # Act
+    response = client.post(
+        "/activities/Test%20Activity/signup",
+        params={"email": duplicate_email},
+    )
+
+    # Assert
+    assert response.status_code == 400
+    assert test_activity["participants"] == ["student@mergington.edu"]
+
+
+def test_signup_rejects_unknown_activity(client):
+    # Arrange
+    activity_name = "Unknown Activity"
+
+    # Act
+    response = client.post(
+        f"/activities/{activity_name}/signup",
+        params={"email": "student@mergington.edu"},
+    )
+
+    # Assert
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Activity not found"
+
+
+def test_unregisters_a_participant_case_insensitively(client, test_activity):
+    # Arrange
+    email = "STUDENT@mergington.edu"
+
+    # Act
+    response = client.delete(
+        "/activities/Test%20Activity/signup",
+        params={"email": email},
+    )
+
+    # Assert
+    assert response.status_code == 200
+    assert test_activity["participants"] == []
+
+
+def test_unregister_rejects_a_nonparticipant(client, test_activity):
+    # Arrange
+    email = "other.student@mergington.edu"
+
+    # Act
+    response = client.delete(
+        "/activities/Test%20Activity/signup",
+        params={"email": email},
+    )
+
+    # Assert
+    assert response.status_code == 404
+    assert (
+        response.json()["detail"]
+        == "Student is not signed up for this activity"
+    )
+    assert test_activity["participants"] == ["student@mergington.edu"]
+
+
+def test_unregister_rejects_unknown_activity(client):
+    # Arrange
+    activity_name = "Unknown Activity"
+
+    # Act
+    response = client.delete(
+        f"/activities/{activity_name}/signup",
+        params={"email": "student@mergington.edu"},
+    )
+
+    # Assert
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Activity not found"
