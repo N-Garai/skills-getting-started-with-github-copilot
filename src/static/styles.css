@@ -110,6 +110,11 @@ section h3 {
   background-color: #8e0000;
 }
 
+.unregister-button:focus-visible {
+  outline: 3px solid #ffca28;
+  outline-offset: 2px;
+}
+
 .form-group {
   margin-bottom: 15px;
 }
