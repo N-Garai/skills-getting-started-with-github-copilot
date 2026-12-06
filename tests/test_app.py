@@ -58,6 +58,26 @@ class SignupTests(unittest.TestCase):
         ):
             self.assertIn(name, response.json())
 
+    def test_unregisters_a_participant_case_insensitively(self):
+        response = self.client.delete(
+            "/activities/Test%20Activity/signup",
+            params={"email": "STUDENT@mergington.edu"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.test_activity["participants"], [])
+
+    def test_rejects_unregistering_a_nonparticipant(self):
+        response = self.client.delete(
+            "/activities/Test%20Activity/signup",
+            params={"email": "other.student@mergington.edu"},
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            self.test_activity["participants"], ["student@mergington.edu"]
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
